@@ -765,6 +765,30 @@ dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 4
 @keyframes fadeIn { from { opacity: 0; } }
 
 /* =========================================================
+   MODALITÀ LIVE
+   ========================================================= */
+.linea { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live #btnReset { display: none; }
+.badge-stato.live { background: color-mix(in srgb, var(--accent) var(--tint), transparent); color: var(--accent-text); }
+.badge-stato.live .ico { animation: squilla 1.2s ease-in-out infinite; }
+.avatar.live { background: color-mix(in srgb, var(--accent) var(--tint), transparent); color: var(--accent-text); }
+@keyframes squilla { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } }
+.riassunto { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14.5px; }
+.riassunto .ico { color: var(--accent-text); margin-top: 2px; }
+.registrazione { width: 100%; margin: 0 0 14px; }
+
+.login { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 16px; background: var(--bg); }
+.login-card {
+  width: min(380px, 100%); display: flex; flex-direction: column; gap: 14px;
+  padding: 28px; border-radius: 18px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+}
+.login-card .brand-mark { width: 44px; height: 44px; }
+.login-card h2 { font-size: 24px; }
+.login-card > p { margin: -8px 0 4px; color: var(--muted); }
+.login-err { margin: 0; color: var(--errore-t); font-weight: 600; font-size: 14px; }
+.login-card .btn { width: 100%; }
+
+/* =========================================================
    PIANTINA FOTOREALISTICA (attiva solo se le immagini in img/ esistono)
    ========================================================= */
 .foto .sala .plan { background: var(--img-sala) center / 100% 100% no-repeat; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .4); }

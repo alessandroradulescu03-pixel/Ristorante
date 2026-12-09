@@ -1,0 +1,224 @@
+// =========================================================
+// VORA · Edge Function che collega l'AI telefonica (Vapi) al database.
+//
+// Riceve da Vapi:
+//  - tool-calls          → verifica_disponibilita / crea_prenotazione
+//  - status-update       → segna la chiamata "in corso" (il pannello la vede in diretta)
+//  - end-of-call-report  → salva trascrizione, durata e riassunto
+//
+// Variabili d'ambiente (Supabase → Edge Functions → Secrets):
+//  - VAPI_SECRET  stesso valore messo come "secret" del server nell'assistente Vapi
+//  (SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY ci sono già in automatico)
+// =========================================================
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+// ---- Configurazione locale: tienila uguale a js/data.js ----
+const LOCALE = { nome: "Osteria Lume", giorniChiusi: [1] }; // 1 = lunedì
+const DURATA_MIN = 120;
+const ORARI = ["19:00", "19:30", "20:00", "20:30", "21:00", "21:30", "22:00", "22:30"];
+const TAVOLI = [
+  { id: "T1", zona: "sala", posti: 2 }, { id: "T2", zona: "sala", posti: 2 },
+  { id: "T3", zona: "sala", posti: 4 }, { id: "T4", zona: "sala", posti: 4 },
+  { id: "T5", zona: "sala", posti: 4 }, { id: "T6", zona: "sala", posti: 4 },
+  { id: "T7", zona: "sala", posti: 2 }, { id: "T8", zona: "sala", posti: 2 },
+  { id: "E1", zona: "dehors", posti: 2 }, { id: "E2", zona: "dehors", posti: 2 },
+  { id: "E3", zona: "dehors", posti: 4 }, { id: "E4", zona: "dehors", posti: 4 },
+  { id: "E5", zona: "dehors", posti: 2 },
+];
+const UNIONI: [string, string][] = [["T3", "T4"], ["T5", "T6"], ["E3", "E4"]];
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const SEGRETO = Deno.env.get("VAPI_SECRET") ?? "";
+
+type Riga = { tavoli: string[]; ora: string; data: string; stato: string };
+
+// ---------- utilità ----------
+const minuti = (h: string) => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
+const tav = (id: string) => TAVOLI.find((t) => t.id === id)!;
+const postiDi = (ids: string[]) => ids.reduce((n, id) => n + tav(id).posti, 0);
+const nomeZona = (z: string) => ({ sala: "sala interna", dehors: "dehors", any: "indifferente" } as Record<string, string>)[z] ?? z;
+const dataBella = (iso: string) =>
+  new Date(iso + "T12:00:00Z").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Rome" });
+const oggiRoma = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }); // YYYY-MM-DD
+
+function normalizzaOra(o: string) {
+  const m = String(o ?? "").match(/(\d{1,2})[:.,h ]?(\d{2})?/);
+  if (!m) return null;
+  const v = `${m[1].padStart(2, "0")}:${m[2] ?? "00"}`;
+  return ORARI.includes(v) ? v : null;
+}
+const zonaValida = (z: string) => (["sala", "dehors"].includes(z) ? z : "any");
+
+// ---------- disponibilità (stessa logica del pannello) ----------
+async function righeDelGiorno(data: string): Promise<Riga[]> {
+  const { data: rows, error } = await db.from("prenotazioni").select("tavoli,ora,data,stato").eq("data", data).neq("stato", "annullata");
+  if (error) throw error;
+  return rows as Riga[];
+}
+
+function occupati(righe: Riga[], ora: string) {
+  const set = new Set<string>();
+  righe.forEach((r) => { if (Math.abs(minuti(r.ora) - minuti(ora)) < DURATA_MIN) r.tavoli.forEach((t) => set.add(t)); });
+  return set;
+}
+
+function cercaInZone(occ: Set<string>, persone: number, zone: string[]) {
+  const liberi = TAVOLI.filter((t) => zone.includes(t.zona) && !occ.has(t.id));
+  const libero = (id: string) => liberi.some((t) => t.id === id);
+  const singolo = liberi.filter((t) => t.posti >= persone).sort((a, b) => a.posti - b.posti)[0];
+  if (singolo) return { tipo: "singolo", tavoli: [singolo.id] };
+  const coppia = UNIONI.filter(([a, b]) => libero(a) && libero(b) && postiDi([a, b]) >= persone).sort((x, y) => postiDi(x) - postiDi(y))[0];
+  if (coppia) return { tipo: "unione", tavoli: [...coppia] };
+  return { tipo: "nessuno", tavoli: [] as string[] };
+}
+
+function trova(righe: Riga[], persone: number, ora: string, zona: string) {
+  const occ = occupati(righe, ora);
+  const r = cercaInZone(occ, persone, zona === "any" ? ["sala", "dehors"] : [zona]);
+  if (r.tipo === "nessuno" && zona !== "any") {
+    const alt = cercaInZone(occ, persone, ["sala", "dehors"]);
+    if (alt.tipo !== "nessuno") return { ...alt, zonaCambiata: true };
+  }
+  return { ...r, zonaCambiata: false };
+}
+
+async function valuta(a: Record<string, unknown>) {
+  const persone = Math.max(1, parseInt(String(a.persone), 10) || 0);
+  const data = String(a.data ?? "");
+  const ora = normalizzaOra(String(a.ora ?? ""));
+  const zona = zonaValida(String(a.zona ?? "any"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { errore: "DATA NON VALIDA: chiedi di nuovo il giorno e passalo come AAAA-MM-GG." };
+  if (data < oggiRoma()) return { errore: "DATA PASSATA: il giorno indicato è già passato, chiedi un'altra data." };
+  if (!ora) return { errore: `ORARIO NON PRENOTABILE: gli orari disponibili sono ${ORARI.join(", ")}. Proponi quello più vicino.` };
+  const giorno = new Date(data + "T12:00:00Z").getUTCDay();
+  if (LOCALE.giorniChiusi.includes(giorno)) return { errore: `CHIUSO: ${dataBella(data)} il locale è chiuso. Proponi un altro giorno.` };
+
+  const righe = await righeDelGiorno(data);
+  const r = trova(righe, persone, ora, zona);
+  let alternativa: string | null = null;
+  if (r.tipo === "nessuno") {
+    alternativa = ORARI.filter((o) => o !== ora)
+      .sort((x, y) => Math.abs(minuti(x) - minuti(ora)) - Math.abs(minuti(y) - minuti(ora)))
+      .find((o) => trova(righe, persone, o, zona).tipo !== "nessuno") ?? null;
+  }
+  const { data: imp } = await db.from("impostazioni").select("auto_conferma").eq("id", 1).maybeSingle();
+  return { persone, data, ora, zona, ...r, alternativa, autoConferma: imp?.auto_conferma ?? true };
+}
+
+// ---------- strumenti chiamati dall'AI ----------
+async function verificaDisponibilita(a: Record<string, unknown>) {
+  const v = await valuta(a);
+  if ("errore" in v) return v.errore as string;
+  const quando = `${dataBella(v.data)} alle ${v.ora}`;
+  const zonaTxt = v.zonaCambiata ? ` Nella zona richiesta è tutto occupato: il posto c'è in ${nomeZona(tav(v.tavoli[0]).zona)}, chiedi se va bene.` : "";
+  if (v.tipo === "singolo") {
+    return `DISPONIBILE per ${v.persone} persone ${quando}.${zonaTxt} ` +
+      (v.autoConferma ? "Se il cliente conferma, la prenotazione viene confermata subito con SMS." : "La prenotazione verrà confermata dallo staff con un SMS entro pochi minuti.");
+  }
+  if (v.tipo === "unione") {
+    return `DISPONIBILE UNENDO DUE TAVOLI per ${v.persone} persone ${quando}.${zonaTxt} Spiega che serve unire due tavoli: la richiesta viene registrata e lo staff la conferma con un SMS entro pochi minuti.`;
+  }
+  return `NON DISPONIBILE per ${v.persone} persone ${quando}. ` +
+    (v.alternativa ? `Proponi le ${v.alternativa} dello stesso giorno.` : "Nessun altro orario libero quel giorno: proponi un altro giorno oppure di lasciare la richiesta allo staff.");
+}
+
+async function creaPrenotazione(a: Record<string, unknown>, call: Record<string, any>) {
+  const v = await valuta(a);
+  if ("errore" in v) return v.errore as string;
+  const nome = String(a.nome ?? "").trim() || "Cliente";
+  const tel = String(a.telefono ?? "").trim() || call?.customer?.number || "Sconosciuto";
+  const note = String(a.note ?? "").trim();
+  const confermata = v.tipo === "singolo" && v.autoConferma;
+  const quando = new Date().toISOString();
+  const sms = confermata
+    ? [{ quando, tipo: "conferma", simulato: true, testo: `Ciao ${nome}, confermiamo la tua prenotazione da ${LOCALE.nome} per ${v.persone} persone, ${dataBella(v.data)} alle ${v.ora} (tavolo ${v.tavoli.join(" + ")}). A presto!` }]
+    : [];
+
+  const { error } = await db.from("prenotazioni").insert({
+    nome, tel, persone: v.persone, data: v.data, ora: v.ora, zona: v.zona, note,
+    stato: confermata ? "confermata" : "in_attesa",
+    tavoli: v.tavoli, tipo: v.tipo, zona_cambiata: v.zonaCambiata, alternativa: v.alternativa,
+    sms, vapi_call_id: call?.id ?? null,
+  });
+  if (error) { console.error(error); return "ERRORE TECNICO: scusati e di' che lo staff richiamerà il cliente per confermare."; }
+
+  if (confermata) return `PRENOTAZIONE CONFERMATA a nome ${nome} per ${v.persone} persone, ${dataBella(v.data)} alle ${v.ora}. Il cliente riceverà un SMS di conferma. Saluta cordialmente.`;
+  if (v.tipo === "nessuno") return "RICHIESTA REGISTRATA IN LISTA D'ATTESA: lo staff ricontatterà il cliente via SMS se si libera un posto. Saluta cordialmente.";
+  return "RICHIESTA REGISTRATA: lo staff la conferma con un SMS entro pochi minuti. Saluta cordialmente.";
+}
+
+// ---------- eventi della chiamata ----------
+async function chiamataInCorso(call: Record<string, any>) {
+  if (!call?.id) return;
+  await db.from("chiamate").upsert({
+    vapi_call_id: call.id, numero: call.customer?.number ?? "Sconosciuto",
+    quando: call.startedAt ?? call.createdAt ?? new Date().toISOString(), in_corso: true,
+  }, { onConflict: "vapi_call_id" });
+}
+
+async function fineChiamata(msg: Record<string, any>) {
+  const call = msg.call ?? {};
+  if (!call.id) return;
+  const lista: any[] = msg.artifact?.messages ?? msg.messages ?? [];
+  const righe = lista
+    .filter((m) => ["assistant", "bot", "user"].includes(m.role) && (m.message ?? m.content))
+    .map((m) => [m.role === "user" ? "cliente" : "ai", String(m.message ?? m.content)]);
+  const inizio = msg.startedAt ?? call.startedAt;
+  const fine = msg.endedAt ?? call.endedAt;
+  const durata = Math.round(msg.durationSeconds ?? (inizio && fine ? (Date.parse(fine) - Date.parse(inizio)) / 1000 : 0));
+  const riassunto = msg.analysis?.summary ?? msg.summary ?? null;
+
+  const { data: pren } = await db.from("prenotazioni").select("id").eq("vapi_call_id", call.id).order("creata", { ascending: false }).limit(1).maybeSingle();
+  const { data: ch, error } = await db.from("chiamate").upsert({
+    vapi_call_id: call.id,
+    numero: call.customer?.number ?? "Sconosciuto",
+    quando: inizio ?? new Date().toISOString(),
+    durata, in_corso: false, righe,
+    pren_id: pren?.id ?? null,
+    domande: pren ? [] : (riassunto ? [riassunto] : []),
+    riassunto,
+    registrazione: msg.recordingUrl ?? msg.artifact?.recordingUrl ?? null,
+  }, { onConflict: "vapi_call_id" }).select("id").single();
+  if (error) { console.error(error); return; }
+  if (pren && ch) await db.from("prenotazioni").update({ chiamata_id: ch.id }).eq("id", pren.id);
+}
+
+// ---------- server ----------
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return new Response("VORA AI attiva", { status: 200 });
+
+  if (SEGRETO) {
+    const h = req.headers.get("x-vapi-secret") ?? (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (h !== SEGRETO) return new Response("Non autorizzato", { status: 401 });
+  }
+
+  let body: any;
+  try { body = await req.json(); } catch { return new Response("JSON non valido", { status: 400 }); }
+  const msg = body?.message ?? {};
+
+  try {
+    if (msg.type === "tool-calls") {
+      const lista: any[] = msg.toolCallList ?? msg.toolWithToolCallList?.map((t: any) => t.toolCall) ?? [];
+      const results = [];
+      for (const tc of lista) {
+        const nome = tc.function?.name ?? tc.name;
+        let args = tc.function?.arguments ?? tc.arguments ?? {};
+        if (typeof args === "string") { try { args = JSON.parse(args); } catch { args = {}; } }
+        let result = "Strumento sconosciuto.";
+        if (nome === "verifica_disponibilita") result = await verificaDisponibilita(args);
+        if (nome === "crea_prenotazione") result = await creaPrenotazione(args, msg.call);
+        results.push({ toolCallId: tc.id, result });
+      }
+      return Response.json({ results });
+    }
+    if (msg.type === "status-update" && msg.status === "in-progress") await chiamataInCorso(msg.call);
+    if (msg.type === "end-of-call-report") await fineChiamata(msg);
+  } catch (e) {
+    console.error(e);
+    if (msg.type === "tool-calls") {
+      const lista: any[] = msg.toolCallList ?? [];
+      return Response.json({ results: lista.map((tc) => ({ toolCallId: tc.id, result: "ERRORE TECNICO: scusati e di' che lo staff richiamerà il cliente." })) });
+    }
+  }
+  return Response.json({ ok: true });
+});

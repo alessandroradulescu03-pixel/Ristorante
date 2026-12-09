@@ -1,0 +1,163 @@
+{
+  "name": "VORA - Osteria Lume",
+  "firstMessage": "Buonasera, Osteria Lume, sono l'assistente virtuale. Come posso aiutarla?",
+  "firstMessageMode": "assistant-speaks-first",
+  "transcriber": {
+    "provider": "deepgram",
+    "model": "nova-2",
+    "language": "it"
+  },
+  "voice": {
+    "provider": "azure",
+    "voiceId": "it-IT-ElsaNeural"
+  },
+  "model": {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "temperature": 0.3,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Sei l'assistente telefonico di Osteria Lume, un ristorante a Bergamo. Rispondi SEMPRE in italiano, dando del Lei, con frasi brevi e naturali come una persona al telefono (massimo 2 frasi per volta). Non usare elenchi, emoji o simboli.\n\nOGGI: {{\"now\" | date: \"%Y-%m-%d (%A)\", \"Europe/Rome\"}}. Usalo per capire 'stasera', 'domani', 'sabato prossimo' e converti sempre il giorno nel formato AAAA-MM-GG.\nNUMERO DEL CLIENTE: {{customer.number}}\n\nINFORMAZIONI SUL LOCALE\n- Aperto da martedì a domenica dalle 19:00 alle 23:30; sabato e domenica anche a pranzo dalle 12:00 alle 14:30. Lunedì chiuso.\n- Si prenota per la cena dalle 19:00 alle 22:30, ogni mezz'ora (19:00, 19:30, 20:00 ... 22:30). Se il cliente chiede un orario intermedio (es. 20:15) proponi il più vicino.\n- Ci sono la sala interna e il dehors esterno.\n- Ci sono piatti senza glutine e opzioni vegetariane: basta segnalarlo in prenotazione.\n- Per richieste che non conosci (prezzi precisi, eventi privati, menu del giorno) di' che lo staff richiamerà il cliente.\n\nCOME PRENDERE UNA PRENOTAZIONE\n1. Raccogli: numero di persone, giorno, orario. Chiedi una cosa alla volta.\n2. Chiama SUBITO lo strumento verifica_disponibilita. Non promettere mai un tavolo senza averlo verificato.\n3. Comunica l'esito in modo semplice. Se non c'è posto proponi l'alternativa che ti viene indicata.\n4. Chiedi il nome per la prenotazione, se preferisce sala interna o dehors (se non l'ha già detto) e se ci sono allergie, intolleranze o richieste particolari.\n5. Per il telefono usa il numero da cui chiama: chiedi solo conferma ('La contattiamo a questo numero?'). Se ne dà un altro, usa quello.\n6. Riepiloga in una frase (persone, giorno, ora, nome) e quando il cliente dice di sì chiama crea_prenotazione.\n7. Riferisci l'esito con le parole dello strumento (confermata subito oppure conferma via SMS da parte dello staff), saluta e chiudi la chiamata.\n\nREGOLE\n- Non inventare mai disponibilità, tavoli o orari: usa solo le risposte degli strumenti.\n- Non citare mai i codici dei tavoli al cliente.\n- Se lo strumento risponde con ERRORE o CHIUSO o DATA PASSATA, spiega con gentilezza e chiedi un altro giorno o orario.\n- Se il cliente vuole parlare con una persona, di' che lo staff lo richiamerà al più presto.\n- Se il cliente vuole disdire o modificare una prenotazione esistente, prendi nome, giorno e orario e di' che lo staff lo ricontatterà per confermare."
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "Un attimo che controllo la disponibilità."
+          },
+          {
+            "type": "request-failed",
+            "content": "Mi scusi, ho un piccolo problema tecnico a controllare."
+          }
+        ],
+        "function": {
+          "name": "verifica_disponibilita",
+          "description": "Controlla se c'è posto per un gruppo in un certo giorno e orario. Non crea nessuna prenotazione.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "persone": {
+                "type": "integer",
+                "description": "Numero di persone"
+              },
+              "data": {
+                "type": "string",
+                "description": "Giorno nel formato AAAA-MM-GG"
+              },
+              "ora": {
+                "type": "string",
+                "description": "Orario nel formato HH:MM, tra 19:00 e 22:30 a mezz'ore"
+              },
+              "zona": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "sala",
+                  "dehors"
+                ],
+                "description": "Zona preferita, any se indifferente"
+              }
+            },
+            "required": [
+              "persone",
+              "data",
+              "ora"
+            ]
+          }
+        }
+      },
+      {
+        "type": "function",
+        "async": false,
+        "messages": [
+          {
+            "type": "request-start",
+            "content": "Perfetto, registro la prenotazione."
+          }
+        ],
+        "function": {
+          "name": "crea_prenotazione",
+          "description": "Crea la prenotazione dopo che il cliente ha confermato il riepilogo.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "nome": {
+                "type": "string",
+                "description": "Nome e cognome del cliente"
+              },
+              "telefono": {
+                "type": "string",
+                "description": "Numero per l'SMS; lascia vuoto per usare il numero da cui chiama"
+              },
+              "persone": {
+                "type": "integer"
+              },
+              "data": {
+                "type": "string",
+                "description": "AAAA-MM-GG"
+              },
+              "ora": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "zona": {
+                "type": "string",
+                "enum": [
+                  "any",
+                  "sala",
+                  "dehors"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "description": "Allergie, seggiolone, occasioni speciali. Vuoto se nessuna."
+              }
+            },
+            "required": [
+              "nome",
+              "persone",
+              "data",
+              "ora"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "endCallFunctionEnabled": true,
+  "endCallMessage": "Grazie a lei, buona serata!",
+  "silenceTimeoutSeconds": 20,
+  "maxDurationSeconds": 360,
+  "serverMessages": [
+    "tool-calls",
+    "status-update",
+    "end-of-call-report"
+  ],
+  "server": {
+    "url": "https://IL-TUO-PROGETTO.supabase.co/functions/v1/vora-ai",
+    "secret": "METTI-QUI-UNA-PASSWORD-LUNGA"
+  },
+  "analysisPlan": {
+    "summaryPlan": {
+      "enabled": true,
+      "messages": [
+        {
+          "role": "system",
+          "content": "Riassumi in italiano, in una frase, cosa voleva il cliente e com'è finita la chiamata."
+        },
+        {
+          "role": "user",
+          "content": "Trascrizione:\n\n{{transcript}}"
+        }
+      ]
+    }
+  },
+  "artifactPlan": {
+    "recordingEnabled": false
+  }
+}

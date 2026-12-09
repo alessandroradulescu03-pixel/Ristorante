@@ -39,6 +39,7 @@
     'sparkles': '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
     'send': '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     'inbox': '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    'log-out': '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
     'phone-off': '<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.4 19.4 0 0 1-3.33-2.67m-2.67-3.34a19.8 19.8 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><path d="M22 2 2 22"/>',
   };
   const ico = (n, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
@@ -58,7 +59,8 @@
   const dataCorta = iso => new Date(iso + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
   const oraDa = ts => new Date(ts).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const durata = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  const uid = p => p + Math.random().toString(36).slice(2, 8);
+  const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => { const r = crypto.getRandomValues(new Uint8Array(1))[0] & 15; return (ch === 'x' ? r : (r & 3) | 8).toString(16); });
 
   const tav = id => TAVOLI.find(t => t.id === id);
   const postiDi = ids => ids.reduce((n, id) => n + tav(id).posti, 0);
@@ -79,7 +81,124 @@
     try { const r = localStorage.getItem(KEY); if (r) return JSON.parse(r); } catch (e) {}
     return null;
   }
-  function salva() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function salva() { if (LIVE) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  // ---------- Modalità live: Supabase + AI telefonica ----------
+  const CFG = typeof VORA_CONFIG !== 'undefined' ? VORA_CONFIG : {};
+  const LIVE = !!(CFG.supabaseUrl && CFG.supabaseAnonKey);
+  const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
+  let sb = null;
+
+  const daRigaP = r => ({
+    id: r.id, nome: r.nome, tel: r.tel, persone: r.persone, data: r.data, ora: r.ora, zona: r.zona || 'any',
+    note: r.note || '', stato: r.stato, tavoli: r.tavoli || [], tavoliPrima: r.tavoli_prima || [], tipo: r.tipo || '',
+    zonaCambiata: !!r.zona_cambiata, alternativa: r.alternativa, sms: r.sms || [], chiamataId: r.chiamata_id,
+    creata: Date.parse(r.creata) || Date.now(),
+  });
+  const aRigaP = p => ({
+    id: p.id, nome: p.nome, tel: p.tel, persone: p.persone, data: p.data, ora: p.ora, zona: p.zona, note: p.note || '',
+    stato: p.stato, tavoli: p.tavoli, tavoli_prima: p.tavoliPrima || [], tipo: p.tipo || '', zona_cambiata: !!p.zonaCambiata,
+    alternativa: p.alternativa || null, sms: p.sms, chiamata_id: p.chiamataId || null, creata: new Date(p.creata).toISOString(),
+  });
+  const daRigaC = r => ({
+    id: r.id, quando: Date.parse(r.quando) || Date.now(), numero: r.numero, durata: r.durata || 0, prenId: r.pren_id,
+    righe: r.righe || [], domande: r.domande || [], inCorso: !!r.in_corso, riassunto: r.riassunto, registrazione: r.registrazione,
+  });
+  const aRigaC = c => ({
+    id: c.id, quando: new Date(c.quando).toISOString(), numero: c.numero, durata: c.durata, pren_id: c.prenId || null,
+    righe: c.righe, domande: c.domande || [], in_corso: false,
+  });
+
+  function erroreLive(e) {
+    console.error(e);
+    toast({ tipo: 'errore', titolo: 'Errore di collegamento', testo: (e && e.message) || 'Controlla la connessione e riprova.' });
+  }
+  function salvaPren(p) {
+    if (!LIVE) return salva();
+    sb.from('prenotazioni').upsert(aRigaP(p)).then(({ error }) => error && erroreLive(error));
+  }
+  async function salvaNuova(p, c) {
+    if (!LIVE) return salva();
+    const r1 = await sb.from('prenotazioni').insert(aRigaP(p));
+    if (r1.error) return erroreLive(r1.error);
+    const r2 = await sb.from('chiamate').insert(aRigaC(c));
+    if (r2.error) erroreLive(r2.error);
+  }
+
+  const caricaScript = src => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+
+  async function caricaLive() {
+    const [p, c, i] = await Promise.all([
+      sb.from('prenotazioni').select('*').order('creata'),
+      sb.from('chiamate').select('*').order('quando', { ascending: false }).limit(300),
+      sb.from('impostazioni').select('*').eq('id', 1).maybeSingle(),
+    ]);
+    if (p.error || c.error) throw (p.error || c.error);
+    S = { prenotazioni: p.data.map(daRigaP), chiamate: c.data.map(daRigaC), autoConferma: i.data ? i.data.auto_conferma : true };
+  }
+
+  function applica(lista, ev, conv) {
+    const id = (ev.new && ev.new.id) || (ev.old && ev.old.id);
+    const i = lista.findIndex(x => x.id === id);
+    if (ev.eventType === 'DELETE') { if (i >= 0) lista.splice(i, 1); return; }
+    const v = conv(ev.new);
+    if (i >= 0) lista[i] = v; else lista.push(v);
+  }
+
+  function aggiornaStatoAI() { if (LIVE && S) statoAI(S.chiamate.some(c => c.inCorso) ? 'chiamata' : 'online'); }
+
+  function ascoltaLive() {
+    sb.channel('vora-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'prenotazioni' }, ev => {
+        const nuova = ev.eventType === 'INSERT' && !S.prenotazioni.some(x => x.id === ev.new.id);
+        applica(S.prenotazioni, ev, daRigaP);
+        if (nuova && ev.new.stato === 'in_attesa') toast({ tipo: 'attesa', titolo: 'Conferma richiesta', testo: `La prenotazione di ${ev.new.nome} richiede il tuo intervento.` });
+        if (nuova && ev.new.stato === 'confermata') toast({ tipo: 'ok', titolo: 'Prenotazione confermata dall\'AI', testo: `${ev.new.nome} · ${ev.new.persone} persone alle ${ev.new.ora}.` });
+        renderTutto();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chiamate' }, ev => {
+        const prima = ev.new ? S.chiamate.find(x => x.id === ev.new.id) : null;
+        const eraInCorso = prima ? prima.inCorso : null;
+        applica(S.chiamate, ev, daRigaC);
+        S.chiamate.sort((a, b) => b.quando - a.quando);
+        if (ev.new) {
+          const c = daRigaC(ev.new);
+          if (c.inCorso && !prima) toast({ tipo: 'chiamata', titolo: 'Chiamata in arrivo', testo: `L'AI sta rispondendo a ${c.numero}.` });
+          if (!c.inCorso && (!prima || eraInCorso)) {
+            chiamataNuova = c.id;
+            toast({ tipo: 'chiamata', titolo: 'Nuova chiamata', testo: 'L\'AI ha terminato una conversazione.' });
+            setTimeout(() => { if (chiamataNuova === c.id) { chiamataNuova = null; renderChiamate(); } }, 6000);
+          }
+        }
+        aggiornaStatoAI();
+        renderTutto();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'impostazioni' }, ev => {
+        if (ev.new) { S.autoConferma = !!ev.new.auto_conferma; renderTutto(); }
+      })
+      .subscribe();
+  }
+
+  async function entraLive() {
+    $('#login').hidden = true;
+    try { await caricaLive(); } catch (e) { erroreLive(e); return; }
+    ascoltaLive();
+    aggiornaStatoAI();
+    renderTutto();
+  }
+
+  async function avviaLive() {
+    document.documentElement.classList.add('live');
+    if (CFG.numeroTelefono) { $('#numeroLinea').textContent = CFG.numeroTelefono; $('#numeroLinea').hidden = false; }
+    $('#footMeta').textContent = 'Linea telefonica collegata · dati salvati su Supabase';
+    $('#btnEsci').hidden = false;
+    try { await caricaScript(SUPABASE_JS); } catch (e) { erroreLive({ message: 'Impossibile caricare Supabase: controlla la connessione.' }); return; }
+    sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
+    const { data } = await sb.auth.getSession();
+    if (data && data.session) return entraLive();
+    $('#login').hidden = false;
+    setTimeout(() => $('#loginEmail').focus(), 50);
+  }
 
   // ---------- Logica tavoli (invariata) ----------
   const sovrapposte = (a, b) => a.data === b.data && Math.abs(minuti(a.ora) - minuti(b.ora)) < DURATA_MIN;
@@ -172,6 +291,10 @@
     return righe;
   }
 
+  function esitoCall(c, p) {
+    return c && c.inCorso ? { txt: 'In corso', cls: 'live', icon: 'phone' } : esitoChiamata(p);
+  }
+
   function esitoChiamata(p) {
     if (!p) return { txt: 'Informazioni', cls: 'info', icon: 'info' };
     if (p.stato === 'annullata') return { txt: 'Rifiutata', cls: 'no', icon: 'phone-off' };
@@ -218,7 +341,7 @@
     }
     p.stato = 'confermata';
     p.sms.push({ quando: Date.now(), testo: smsConferma(p), tipo: 'conferma' });
-    salva(); renderTutto();
+    salvaPren(p); renderTutto();
     toast({ tipo: 'ok', titolo: 'Prenotazione confermata', testo: `SMS di conferma inviato a ${p.nome} · tavolo ${p.tavoli.join(' + ')}.` });
   }
 
@@ -229,7 +352,7 @@
     p.tavoliPrima = p.tavoli;
     p.tavoli = [];
     p.sms.push({ quando: Date.now(), testo: smsAnnullo(p), tipo: 'annullo' });
-    salva(); renderTutto();
+    salvaPren(p); renderTutto();
     toast({ tipo: 'annullo', titolo: 'Richiesta annullata', testo: `Messaggio inviato a ${p.nome}.` });
   }
 
@@ -501,7 +624,7 @@
     $('#callCount').textContent = `${S.chiamate.length} ${S.chiamate.length === 1 ? 'chiamata' : 'chiamate'}`;
     $('#listaChiamate').innerHTML = S.chiamate.length ? S.chiamate.map(c => {
       const p = S.prenotazioni.find(x => x.id === c.prenId);
-      const e = esitoChiamata(p);
+      const e = esitoCall(c, p);
       return `<button class="call ${c.id === chiamataAperta ? 'sel' : ''}${c.id === chiamataNuova ? ' nuova' : ''}" data-id="${c.id}" role="listitem" aria-current="${c.id === chiamataAperta}">
         <span class="avatar ${e.cls}">${p ? esc(iniziali(p.nome)) : ico('info')}</span>
         <span class="call-main">
@@ -521,7 +644,7 @@
     const c = S.chiamate.find(x => x.id === chiamataAperta);
     if (!c) { $('#dettChiamata').innerHTML = `<div class="empty"><span class="empty-ico">${ico('phone')}</span><p>Seleziona una chiamata.</p></div>`; return; }
     const p = S.prenotazioni.find(x => x.id === c.prenId);
-    const e = esitoChiamata(p);
+    const e = esitoCall(c, p);
     const campo = (icona, etichetta, valore, cls = '') => `<div class="dato ${cls}">${ico(icona)}<div><dt>${etichetta}</dt><dd>${valore ? valore : '<span class="manca">Non indicato</span>'}</dd></div></div>`;
     const estratto = p ? `
       <section class="estratto">
@@ -549,20 +672,22 @@
         <button type="button" class="icon-btn indietro" data-indietro aria-label="Torna all'elenco">${ico('chevron-left')}</button>
         <span class="avatar avatar-lg ${e.cls}">${p ? esc(iniziali(p.nome)) : ico('info')}</span>
         <div class="call-head-txt">
-          <h3>${esc(p ? p.nome : 'Chiamata informativa')}</h3>
-          <p>${esc(c.numero)} · ${new Date(c.quando).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' })} · durata <span class="num">${durata(c.durata)}</span></p>
+          <h3>${esc(p ? p.nome : c.inCorso ? 'Chiamata in corso' : 'Chiamata informativa')}</h3>
+          <p>${esc(c.numero)} · ${new Date(c.quando).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' })}${c.inCorso ? '' : ` · durata <span class="num">${durata(c.durata)}</span>`}</p>
         </div>
         <span class="badge-stato ${e.cls}">${ico(e.icon)}${e.txt}</span>
       </header>
       ${estratto}
       <section class="trascrizione">
         <h4>${ico('message')} Trascrizione</h4>
-        <ol>
+        ${c.riassunto ? `<p class="riassunto">${ico('sparkles')}<span>${esc(c.riassunto)}</span></p>` : ''}
+        ${c.registrazione ? `<audio class="registrazione" controls preload="none" src="${esc(c.registrazione)}"></audio>` : ''}
+        ${c.righe.length ? `<ol>
         ${c.righe.map(([chi, t], i) => `<li class="bolla ${chi}">
             <span class="who">${chi === 'ai' ? `${ico('sparkles')}AI VORA` : `${ico('user')}Cliente`}<time>${durata(i * passo)}</time></span>
             <p>${esc(t)}</p>
           </li>`).join('')}
-        </ol>
+        </ol>` : `<div class="empty compact"><span class="empty-ico">${ico(c.inCorso ? 'phone' : 'message')}</span><p>${c.inCorso ? 'Chiamata in corso: la trascrizione arriva appena finisce.' : 'Trascrizione non disponibile.'}</p></div>`}
       </section>`;
     const vai = $('#dettChiamata [data-vai-pren]');
     if (vai) vai.onclick = () => { filtro = 'tutte'; aggiornaFiltri(); vaiTab('prenotazioni'); };
@@ -615,7 +740,7 @@
     $('#aiStatus').dataset.stato = stato;
     $('#aiStatoTxt').textContent = txt;
     $('#aiChip').dataset.stato = stato;
-    $('#aiChipTxt').textContent = stato === 'online' ? 'AI in ascolto' : stato === 'chiamata' ? 'Chiamata in corso' : 'AI elabora';
+    $('#aiChipTxt').textContent = stato === 'online' ? (LIVE ? 'Linea attiva' : 'AI in ascolto') : stato === 'chiamata' ? 'Chiamata in corso' : 'AI elabora';
   }
 
   function renderTutto() {
@@ -691,7 +816,7 @@
     attiva(2); await attendi(550);
 
     const { p, c } = creaDaChiamata(dati);
-    salva();
+    await salvaNuova(p, c);
     const esito = p.stato === 'confermata' ? `Prenotato al tavolo ${p.tavoli.join(' + ')}`
       : p.tipo === 'unione' ? `Da confermare: unione ${p.tavoli.join(' + ')}`
       : p.tipo === 'singolo' ? `Da confermare: tavolo ${p.tavoli.join(', ')}`
@@ -735,7 +860,7 @@
   // ---------- Avvio ----------
   function init() {
     caricaImmagini();
-    S = carica() || seed();
+    S = LIVE ? { prenotazioni: [], chiamate: [], autoConferma: true } : (carica() || seed());
     iconizza();
 
     try { applicaTema(localStorage.getItem(KEY_TEMA) || 'dark'); } catch (e) { applicaTema('dark'); }
@@ -759,6 +884,7 @@
     $$('#filtri button').forEach(b => b.onclick = () => { filtro = b.dataset.f; aggiornaFiltri(); renderPrenotazioni(); });
     $('#autoConf').onchange = e => {
       S.autoConferma = e.target.checked; salva();
+      if (LIVE) sb.from('impostazioni').upsert({ id: 1, auto_conferma: S.autoConferma }).then(({ error }) => error && erroreLive(error));
       $('#autoConfStato').textContent = S.autoConferma ? 'Attiva' : 'Disattiva';
       toast({ tipo: 'info', titolo: S.autoConferma ? 'Conferma automatica attiva' : 'Conferma automatica disattivata', testo: S.autoConferma ? 'L\'AI prenota da sola quando c\'è un tavolo singolo libero.' : 'Ogni nuova richiesta passerà dallo staff.' });
     };
@@ -794,7 +920,20 @@
       toast({ tipo: 'info', titolo: 'Dati demo ripristinati', testo: 'Prenotazioni e chiamate sono tornate allo stato iniziale.' });
     };
 
+    $('#formLogin').onsubmit = async e => {
+      e.preventDefault();
+      const btn = $('#formLogin button[type=submit]');
+      btn.disabled = true; $('#loginErr').hidden = true;
+      const { error } = await sb.auth.signInWithPassword({ email: $('#loginEmail').value.trim(), password: $('#loginPass').value });
+      btn.disabled = false;
+      if (error) { $('#loginErr').textContent = 'Email o password non corretti.'; $('#loginErr').hidden = false; return; }
+      $('#loginPass').value = '';
+      entraLive();
+    };
+    $('#btnEsci').onclick = async () => { if (sb) await sb.auth.signOut(); location.reload(); };
+
     renderTutto();
+    if (LIVE) avviaLive();
   }
 
   init();

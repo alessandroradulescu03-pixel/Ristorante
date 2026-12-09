@@ -1,22 +1,47 @@
-# Osteria Lume · Centralino AI (demo)
+# VORA · AI Host per ristoranti
 
-Pannello staff per un ristorante dove le telefonate vengono gestite da un'AI vocale.
-Per ora le chiamate sono **simulate** (bottone "📞 Simula chiamata"); i dati restano nel browser (localStorage).
+*Your restaurant, always answered.*
+
+Demo di un centralino AI per ristoranti: l'AI risponde al telefono, prende le prenotazioni e risponde alle domande. Lo staff controlla tutto da un pannello web.
+Per ora le chiamate sono **simulate** (bottone "Simula chiamata") e i dati restano nel browser (localStorage).
+
+Designed by ZEFIRO Digital Studio.
 
 ## Sezioni
-- **Piantina**: sala interna + dehors. Scegli giorno e orario e vedi i tavoli liberi, prenotati o da confermare.
-- **Prenotazioni**: schede con Conferma / Annulla. Conferma → tavolo assegnato + SMS di conferma. Annulla → SMS "siamo al completo".
-- **Chiamate**: elenco delle telefonate, i dati capiti dall'AI e la trascrizione completa.
+- **Piantina**: sala interna e dehors visti dall'alto, con tavoli, sedie e arredi. Scegli giorno e orario: ogni tavolo è libero, prenotato o da confermare. Toccando un tavolo si apre il pannello dettagli; i tavoli uniti appaiono collegati.
+- **Prenotazioni**: panoramica con i numeri, filtri, schede con Conferma / Annulla, comunicazioni SMS e interruttore "Conferma automatica AI".
+- **Chiamate**: registro delle telefonate, dati capiti dall'AI e trascrizione completa.
+
+Tema scuro predefinito, tema chiaro dal pulsante nella sidebar. Il layout funziona su desktop, tablet e smartphone.
 
 ## Come l'AI sceglie il tavolo
-1. Cerca il **tavolo singolo** più piccolo che basta → se c'è, prenota subito (si può disattivare dall'interruttore in Prenotazioni).
-2. Se non c'è, cerca una **coppia di tavoli unibili** libera (lista `UNIONI` in `js/data.js`) → la prenotazione resta **Da confermare** e il cliente riceve l'SMS quando lo staff conferma.
+1. Cerca il **tavolo singolo** più piccolo che basta → se c'è, prenota subito (si può disattivare).
+2. Se non c'è, cerca una **coppia di tavoli unibili** libera (lista `UNIONI` in `js/data.js`) → la richiesta resta **Da confermare** finché lo staff non la conferma.
 3. Se non c'è niente → propone un orario alternativo e lascia la richiesta allo staff.
 
 ## Configurazione
-Tutto in `js/data.js`: nome, orari, tavoli (posizione e posti), coppie unibili, durata di un turno.
+Tutto in `js/data.js`: nome del locale, orari, tavoli (posizione, posti, forma), coppie unibili, durata di un turno.
+
+## Struttura
+```
+index.html
+css/style.css
+js/data.js
+js/app.js
+```
+HTML, CSS e JavaScript puro, senza framework né build.
+
+## Linea telefonica vera (modalità live)
+VORA può rispondere a un numero di telefono vero con un'AI vocale (Vapi) che salva prenotazioni e chiamate su Supabase, in tempo reale nel pannello.
+Tutti i passaggi sono in **[ATTIVAZIONE-LINEA.md](ATTIVAZIONE-LINEA.md)**.
+
+```
+js/config.js                        → vuoto = demo, compilato = live
+supabase/schema.sql                 → tabelle, sicurezza, tempo reale
+supabase/functions/vora-ai/index.ts → collega l'AI telefonica al database
+vapi/assistente.json                → l'assistente vocale (prompt, voce, strumenti)
+```
 
 ## Prossimi passi
-- Collegare un'AI vocale vera (es. Vapi / Twilio) che chiama una funzione per creare la prenotazione
-- Salvare i dati su Supabase invece che nel browser
-- Invio SMS reale
+- Invio SMS reale (Twilio)
+- Numero italiano dedicato per il ristorante
