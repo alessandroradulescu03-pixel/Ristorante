@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111D24">
+  <title>VORA · AI Host per ristoranti</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app">
+
+    <!-- ========== SIDEBAR ========== -->
+    <aside class="sidebar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" class="bm-bg"/>
+          <path d="M9 11.5 16 22l7-10.5" class="bm-v"/>
+          <path d="M20.5 7.5a5 5 0 0 1 3.5 3.5" class="bm-wave"/>
+        </svg>
+        <div class="brand-txt">
+          <span class="wordmark">VORA</span>
+          <span class="brand-sub">AI HOST</span>
+        </div>
+      </div>
+
+      <div class="locale-card">
+        <span class="locale-label">Locale</span>
+        <strong id="nomeLocale">Osteria Lume</strong>
+        <div class="ai-status" id="aiStatus" data-stato="online">
+          <span class="ai-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="ai-txt"><b>AI</b> <span id="aiStatoTxt">Online</span></span>
+        </div>
+      </div>
+
+      <nav class="tabs" aria-label="Sezioni">
+        <button data-tab="mappa" class="active" aria-current="page"><i data-icon="map"></i><span>Piantina</span></button>
+        <button data-tab="prenotazioni"><i data-icon="calendar-check"></i><span>Prenotazioni</span><span id="badge" class="badge" hidden></span></button>
+        <button data-tab="chiamate"><i data-icon="phone"></i><span>Chiamate</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button id="btnTema" class="side-btn" type="button" aria-label="Cambia tema">
+          <i data-icon="sun" class="ico-sun"></i><i data-icon="moon" class="ico-moon"></i>
+          <span id="temaTxt">Tema chiaro</span>
+        </button>
+        <div class="profilo">
+          <span class="avatar" aria-hidden="true">SL</span>
+          <div><strong>Staff di sala</strong><small>Turno serale</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ========== MAIN ========== -->
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-txt">
+          <p class="eyebrow" id="servizioInfo">Servizio serale</p>
+          <h1 id="pageTitle">Piantina</h1>
+          <p class="page-sub" id="pageSub">Lo stato della sala per il turno selezionato.</p>
+        </div>
+        <div class="topbar-actions">
+          <span class="ai-chip" id="aiChip"><span class="dot"></span><span id="aiChipTxt">AI in ascolto</span></span>
+          <button id="btnSimula" class="btn primary"><i data-icon="phone-incoming"></i><span>Simula chiamata</span></button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- PIANTINA -->
+        <section id="tab-mappa" class="tab active" aria-labelledby="pageTitle">
+          <div class="toolbar">
+            <div class="field-inline">
+              <label for="fData"><i data-icon="calendar"></i> Giorno</label>
+              <input type="date" id="fData">
+            </div>
+            <div class="field-inline">
+              <label for="fOra"><i data-icon="clock"></i> Orario</label>
+              <select id="fOra"></select>
+            </div>
+            <ul class="legend" aria-label="Legenda">
+              <li class="lg libero">Libero</li>
+              <li class="lg prenotato">Prenotato</li>
+              <li class="lg attesa">Da confermare</li>
+            </ul>
+            <div class="zoom" role="group" aria-label="Zoom piantina">
+              <button type="button" class="icon-btn" id="zoomOut" aria-label="Riduci"><i data-icon="minus"></i></button>
+              <button type="button" class="icon-btn" id="zoomFit" aria-label="Adatta allo schermo"><i data-icon="maximize"></i></button>
+              <button type="button" class="icon-btn" id="zoomIn" aria-label="Ingrandisci"><i data-icon="plus"></i></button>
+            </div>
+          </div>
+
+          <div class="floor-layout">
+            <div class="floor-scroll" id="floorScroll">
+              <div class="floor" id="floor">
+                <div class="zone sala">
+                  <div class="zone-head"><h2>Sala interna</h2><span class="zone-count" data-count="sala"></span></div>
+                  <div class="plan" data-zona="sala">
+                    <div class="deco vetrata" aria-hidden="true"></div>
+                    <div class="deco bancone" aria-hidden="true"><span>Bancone</span></div>
+                    <div class="deco sgabelli" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <div class="deco ingresso" aria-hidden="true"><span>Ingresso</span></div>
+                  </div>
+                </div>
+                <div class="zone dehors">
+                  <div class="zone-head"><h2>Dehors</h2><span class="zone-count" data-count="dehors"></span></div>
+                  <div class="plan" data-zona="dehors">
+                    <div class="deco pianta p1" aria-hidden="true"></div>
+                    <div class="deco pianta p2" aria-hidden="true"></div>
+                    <div class="deco pianta p3" aria-hidden="true"></div>
+                    <div class="deco pianta p4" aria-hidden="true"></div>
+                    <div class="deco pianta p5" aria-hidden="true"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="velo" id="pannelloVelo" hidden></div>
+            <aside id="dettaglio" class="dettaglio" aria-live="polite"></aside>
+          </div>
+        </section>
+
+        <!-- PRENOTAZIONI -->
+        <section id="tab-prenotazioni" class="tab">
+          <div class="stats" id="statPren"></div>
+          <div class="toolbar">
+            <div class="filters" id="filtri" role="group" aria-label="Filtra per stato">
+              <button data-f="tutte" class="active" aria-pressed="true">Tutte</button>
+              <button data-f="in_attesa" aria-pressed="false">Da confermare</button>
+              <button data-f="confermata" aria-pressed="false">Confermate</button>
+              <button data-f="annullata" aria-pressed="false">Annullate</button>
+            </div>
+            <label class="ai-toggle">
+              <input type="checkbox" id="autoConf" role="switch">
+              <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+              <span class="ai-toggle-txt">
+                <strong>Conferma automatica AI <em id="autoConfStato">Attiva</em></strong>
+                <small>L'AI conferma autonomamente quando trova un tavolo singolo disponibile.</small>
+              </span>
+            </label>
+          </div>
+          <div id="listaPren" class="cards"></div>
+        </section>
+
+        <!-- CHIAMATE -->
+        <section id="tab-chiamate" class="tab">
+          <div class="calls" id="callsWrap">
+            <div class="call-col">
+              <div class="call-col-head"><h2>Registro chiamate</h2><span id="callCount" class="muted"></span></div>
+              <div id="listaChiamate" class="call-list" role="list"></div>
+            </div>
+            <div id="dettChiamata" class="call-detail"></div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-brand"><strong>VORA</strong><span>Your restaurant, always answered.</span></div>
+        <div class="footer-meta">
+          <span>Versione demo · chiamate simulate, dati salvati solo in questo browser</span>
+          <button id="btnReset" class="btn-link"><i data-icon="rotate-ccw"></i> Ripristina dati demo</button>
+        </div>
+        <div class="footer-sign">Designed by ZEFIRO Digital Studio</div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ========== SIMULA CHIAMATA ========== -->
+  <dialog id="dlgSimula" aria-labelledby="dlgTitolo">
+    <form id="formSimula" method="dialog">
+      <header class="dlg-head">
+        <span class="dlg-icon"><i data-icon="phone-incoming"></i></span>
+        <div>
+          <h3 id="dlgTitolo">Simula una chiamata</h3>
+          <p>Scrivi cosa direbbe il cliente al telefono: l'AI estrae i dati e cerca il tavolo.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btnChiudi" aria-label="Chiudi"><i data-icon="x"></i></button>
+      </header>
+
+      <div class="dlg-body">
+        <fieldset class="campi">
+          <legend class="sr-only">Dati della chiamata</legend>
+          <div class="grid2">
+            <label class="field"><span>Nome cliente</span><input name="nome" required placeholder="Mario Rossi" autocomplete="off"></label>
+            <label class="field"><span>Numero di telefono</span><input name="tel" required placeholder="+39 333 123 4567" inputmode="tel" autocomplete="off"></label>
+          </div>
+          <div class="grid3">
+            <label class="field"><span>Persone</span><input name="persone" type="number" min="1" max="20" value="2" required></label>
+            <label class="field"><span>Giorno</span><input name="data" type="date" required></label>
+            <label class="field"><span>Orario</span><select name="ora"></select></label>
+          </div>
+          <div class="field">
+            <span id="zonaLbl">Zona preferita</span>
+            <div class="segmented" role="radiogroup" aria-labelledby="zonaLbl">
+              <label><input type="radio" name="zona" value="any" checked><span>Indifferente</span></label>
+              <label><input type="radio" name="zona" value="sala"><span>Sala interna</span></label>
+              <label><input type="radio" name="zona" value="dehors"><span>Dehors</span></label>
+            </div>
+          </div>
+          <label class="field"><span>Note <em>facoltative</em></span><input name="note" placeholder="Allergie, seggiolone, compleanno…" autocomplete="off"></label>
+        </fieldset>
+
+        <ol class="sim-steps" aria-live="polite">
+          <li data-step="1"><span class="st-ico"></span><div><strong>Chiamata in arrivo</strong><small id="simNumero"></small></div></li>
+          <li data-step="2"><span class="st-ico"></span><div><strong>AI in conversazione</strong><small>Raccoglie nome, persone, giorno e orario</small></div></li>
+          <li data-step="3"><span class="st-ico"></span><div><strong>Dati estratti</strong><small id="simDati"></small></div></li>
+          <li data-step="4"><span class="st-ico"></span><div><strong>Esito della richiesta</strong><small id="simEsito"></small></div></li>
+        </ol>
+      </div>
+
+      <footer class="dlg-foot">
+        <button type="button" class="btn ghost" id="btnAnnullaSim">Annulla</button>
+        <button type="submit" class="btn primary" id="btnAvviaSim"><i data-icon="phone-incoming"></i><span>Avvia simulazione</span></button>
+      </footer>
+    </form>
+  </dialog>
+
+  <div id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
