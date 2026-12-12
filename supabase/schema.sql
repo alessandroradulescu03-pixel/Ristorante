@@ -50,6 +50,11 @@ create table if not exists public.impostazioni (
 );
 insert into public.impostazioni (id, auto_conferma) values (1, true) on conflict (id) do nothing;
 
+-- Permessi sulle tabelle (i progetti Supabase nuovi non li danno più in automatico).
+-- service_role = Edge Function dell'AI · authenticated = staff loggato (filtrato dalle RLS qui sotto)
+grant usage on schema public to service_role, authenticated;
+grant select, insert, update, delete on public.prenotazioni, public.chiamate, public.impostazioni to service_role, authenticated;
+
 -- ---------------------------------------------------------
 -- Sicurezza: solo lo staff loggato legge e modifica.
 -- L'AI scrive tramite la Edge Function (service role, salta le RLS).
