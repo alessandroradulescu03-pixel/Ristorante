@@ -171,6 +171,58 @@ async function creaPrenotazione(a: Record<string, unknown>, call: Record<string,
   return "RICHIESTA REGISTRATA: lo staff la conferma con un SMS entro pochi minuti. Saluta cordialmente.";
 }
 
+// ---------- annullamento ----------
+// Se il numero da cui chiama è quello della prenotazione → annulla subito.
+// Se corrisponde solo il nome → NON annulla (potrebbe essere uno scherzo): segna la richiesta e la lascia allo staff.
+const normalizza = (t: string) => String(t ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s]/g, " ").split(/\s+/).filter((x) => x.length > 1);
+const soloCifre = (t: string) => String(t ?? "").replace(/\D/g, "").slice(-9);
+function distanza(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// Nomi capiti male al telefono ("Raduressco" / "Radulesco"): basta che una parola del nome sia simile
+function nomeSimile(detto: string, salvato: string) {
+  const a = normalizza(detto), b = normalizza(salvato);
+  return a.some((x) => b.some((y) => x === y || (x.length >= 4 && y.length >= 4 && distanza(x, y) <= Math.max(1, Math.floor(Math.min(x.length, y.length) / 4)))));
+}
+
+async function annullaPrenotazione(a: Record<string, unknown>, call: Record<string, any>) {
+  const data = String(a.data ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return "DATA NON VALIDA: chiedi di nuovo il giorno della prenotazione.";
+  const ora = normalizzaOra(String(a.ora ?? ""));
+  const nome = String(a.nome ?? "").trim();
+  const chiamante = soloCifre(call?.customer?.number ?? "");
+
+  const { data: righe, error } = await db.from("prenotazioni").select("*").eq("data", data).neq("stato", "annullata");
+  if (error) throw error;
+  let candidati = (righe ?? []).filter((r: any) => (chiamante && soloCifre(r.tel) === chiamante) || (nome && nomeSimile(nome, r.nome)));
+  if (ora && candidati.length > 1) candidati = candidati.filter((r: any) => r.ora === ora);
+
+  if (!candidati.length) return `NESSUNA PRENOTAZIONE TROVATA ${giornoParlato(data)} a nome ${nome || "indicato"}. Chiedi gentilmente di ricontrollare giorno e nome; se il cliente insiste, di' che lo staff verifica e lo richiama.`;
+  if (candidati.length > 1) return `PIÙ PRENOTAZIONI TROVATE ${giornoParlato(data)}: chiedi l'orario esatto e il numero di persone, poi richiama lo strumento con l'orario.`;
+
+  const r: any = candidati[0];
+  // Prova dal browser di Vapi (Talk): nessun numero né nella chiamata né nella prenotazione → si annulla come se fosse lo stesso cliente
+  const provaWeb = !chiamante && !soloCifre(r.tel);
+  const stessoNumero = provaWeb || (chiamante && soloCifre(r.tel) === chiamante);
+  const quando = new Date().toISOString();
+  if (stessoNumero) {
+    const sms = [...(r.sms ?? []), { quando, tipo: "annullo", simulato: true, testo: `Ciao ${r.nome}, la tua prenotazione da ${LOCALE.nome} per ${r.persone} persone, ${dataBella(r.data)} alle ${r.ora}, è stata annullata. Grazie per averci avvisato!` }];
+    const note = [r.note, "Annullata dal cliente al telefono"].filter(Boolean).join(" · ");
+    const { error: e2 } = await db.from("prenotazioni").update({ stato: "annullata", tavoli_prima: r.tavoli, tavoli: [], sms, note }).eq("id", r.id);
+    if (e2) throw e2;
+    return `PRENOTAZIONE ANNULLATA: ${r.nome}, ${r.persone} persone, ${quandoParlato(r.data, r.ora)}. Il cliente riceverà un SMS. Ringrazia per aver avvisato e saluta.`;
+  }
+  // Numero diverso: non annulliamo da soli
+  const note = [r.note, `DA VERIFICARE: richiesta di annullamento da un altro numero (${call?.customer?.number ?? "sconosciuto"})`].filter(Boolean).join(" · ");
+  const { error: e3 } = await db.from("prenotazioni").update({ note }).eq("id", r.id);
+  if (e3) throw e3;
+  return `RICHIESTA DI ANNULLAMENTO REGISTRATA: il cliente chiama da un numero diverso da quello della prenotazione, quindi per sicurezza lo staff verifica e conferma l'annullamento con un SMS al numero della prenotazione. Spiegalo con gentilezza, senza dire il numero salvato, ringrazia e saluta.`;
+}
+
 // ---------- eventi della chiamata ----------
 async function chiamataInCorso(call: Record<string, any>) {
   if (!call?.id) return;
@@ -231,6 +283,7 @@ Deno.serve(async (req) => {
         let result = "Strumento sconosciuto.";
         if (nome === "verifica_disponibilita") result = await verificaDisponibilita(args);
         if (nome === "crea_prenotazione") result = await creaPrenotazione(args, msg.call);
+        if (nome === "annulla_prenotazione") result = await annullaPrenotazione(args, msg.call);
         results.push({ toolCallId: tc.id, result });
       }
       return Response.json({ results });
