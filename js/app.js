@@ -569,6 +569,7 @@
         ${sms}
         <footer class="card-actions">
           ${bottoni}
+          ${p.stato !== 'annullata' && p.tavoli.length ? `<button class="btn-link" data-tavolo="${p.id}">${ico('table')} Vedi sul tavolo</button>` : ''}
           <button class="btn-link" data-chiamata="${p.chiamataId}">${ico('phone')} ${compatta ? 'Chiamata' : 'Apri chiamata'}</button>
         </footer>
       </article>`;
@@ -613,6 +614,7 @@
   function collegaBottoni(root) {
     root.querySelectorAll('[data-conferma]').forEach(b => b.onclick = () => conferma(b.dataset.conferma));
     root.querySelectorAll('[data-annulla]').forEach(b => b.onclick = () => annulla(b.dataset.annulla));
+    root.querySelectorAll('[data-tavolo]').forEach(b => b.onclick = () => vaiAlTavolo(b.dataset.tavolo));
     root.querySelectorAll('[data-chiamata]').forEach(b => b.onclick = () => {
       chiamataAperta = b.dataset.chiamata; vistaDettaglioMobile = true; chiudiPannelloMobile(); vaiTab('chiamate');
     });
@@ -700,6 +702,31 @@
     prenotazioni: ['Prenotazioni', 'Gestisci gli ospiti e tieni sotto controllo ogni richiesta.'],
     chiamate: ['Chiamate', 'Ogni telefonata gestita dall\'AI, con dati estratti e trascrizione.'],
   };
+
+  // Porta la piantina su giorno e ora della prenotazione e fa lampeggiare il tavolo assegnato
+  function vaiAlTavolo(id) {
+    const p = S.prenotazioni.find(x => x.id === id);
+    if (!p || !p.tavoli.length) return;
+    $('#fData').value = p.data;
+    if (ORARI.includes(p.ora)) $('#fOra').value = p.ora;
+    tavoloSel = p.tavoli[0];
+    chiudiPannelloMobile();
+    vaiTab('mappa');
+    const primo = document.querySelector(`.tavolo[data-id="${p.tavoli[0]}"]`);
+    if (primo) primo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    p.tavoli.forEach(t => {
+      const el = document.querySelector(`.tavolo[data-id="${t}"]`);
+      if (!el) return;
+      el.classList.remove('evidenzia'); void el.offsetWidth; el.classList.add('evidenzia');
+      setTimeout(() => el.classList.remove('evidenzia'), 4000);
+    });
+  }
+
+  // Fascia da mostrare all'apertura: la prima del servizio che non è ancora finita (prima del servizio = la prima della sera)
+  function oraDiDefault() {
+    const d = new Date(), adesso = d.getHours() * 60 + d.getMinutes();
+    return ORARI.find(o => minuti(o) + 60 > adesso) || ORARI[ORARI.length - 1];
+  }
 
   function vaiTab(nome) {
     $$('.tabs button').forEach(b => {
@@ -875,7 +902,7 @@
     $('#fOra').innerHTML = opts;
     $('#formSimula [name=ora]').innerHTML = opts;
     $('#fData').value = oggi();
-    $('#fOra').value = '21:30';
+    $('#fOra').value = oraDiDefault();
     $('#servizioInfo').textContent = `${new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })} · Servizio serale`;
 
     $$('.tabs button').forEach(b => b.onclick = () => vaiTab(b.dataset.tab));

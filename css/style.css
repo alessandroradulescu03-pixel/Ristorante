@@ -973,3 +973,11 @@ dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 4
     scroll-behavior: auto !important;
   }
 }
+
+/* Tavolo evidenziato da "Vedi sul tavolo" */
+.tavolo.evidenzia { animation: vora-evidenzia 1s ease-in-out 4; z-index: 5; }
+@keyframes vora-evidenzia {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent, #E8B04B) 0%, transparent); transform: scale(1); }
+  50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent, #E8B04B) 45%, transparent); transform: scale(1.08); }
+}
+@media (prefers-reduced-motion: reduce) { .tavolo.evidenzia { animation: none; outline: 3px solid var(--accent, #E8B04B); outline-offset: 4px; } }
