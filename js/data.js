@@ -24,7 +24,7 @@ const TAVOLI = [
   { id: 'T6', zona: 'sala', posti: 4, forma: 'rettangolo', x: 32, y: 74 },
   { id: 'T7', zona: 'sala', posti: 2, forma: 'quadrato',   x: 68, y: 46 },
   { id: 'T8', zona: 'sala', posti: 2, forma: 'quadrato',   x: 68, y: 74 },
-  // Dehors
+  // All'aperto (fuori) — "dehors" è solo il nome tecnico interno
   { id: 'E1', zona: 'dehors', posti: 2, forma: 'tondo',      x: 8,  y: 26 },
   { id: 'E2', zona: 'dehors', posti: 2, forma: 'tondo',      x: 30, y: 26 },
   { id: 'E3', zona: 'dehors', posti: 4, forma: 'rettangolo', x: 8,  y: 62 },

@@ -64,7 +64,7 @@
 
   const tav = id => TAVOLI.find(t => t.id === id);
   const postiDi = ids => ids.reduce((n, id) => n + tav(id).posti, 0);
-  const nomeZona = z => ({ sala: 'Sala interna', dehors: 'Dehors', any: 'Indifferente' }[z]);
+  const nomeZona = z => ({ sala: 'Sala interna', dehors: 'All\'aperto', any: 'Indifferente' }[z]);
   const cognome = n => n.trim().split(/\s+/).slice(-1)[0];
   const iniziali = n => n.trim().split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
 
@@ -259,7 +259,7 @@
 
   // ---------- Trascrizione (cosa direbbe l'AI) ----------
   function trascrizione(p, r) {
-    const dove = p.zona === 'dehors' ? ', se possibile fuori nel dehors' : p.zona === 'sala' ? ', dentro in sala' : '';
+    const dove = p.zona === 'dehors' ? ', se possibile fuori' : p.zona === 'sala' ? ', dentro in sala' : '';
     const righe = [
       ['ai', `Buonasera, ${LOCALE.nome}, sono l'assistente virtuale. Come posso aiutarla?`],
       ['cliente', `Buonasera, vorrei prenotare un tavolo per ${p.persone} persone ${dataBella(p.data)} alle ${p.ora}${dove}.`],

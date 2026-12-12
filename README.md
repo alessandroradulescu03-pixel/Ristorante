@@ -8,7 +8,7 @@ Per ora le chiamate sono **simulate** (bottone "Simula chiamata") e i dati resta
 Designed by ZEFIRO Digital Studio.
 
 ## Sezioni
-- **Piantina**: sala interna e dehors visti dall'alto, con tavoli, sedie e arredi. Scegli giorno e orario: ogni tavolo è libero, prenotato o da confermare. Toccando un tavolo si apre il pannello dettagli; i tavoli uniti appaiono collegati.
+- **Piantina**: sala interna e zona all'aperto viste dall'alto, con tavoli, sedie e arredi. Scegli giorno e orario: ogni tavolo è libero, prenotato o da confermare. Toccando un tavolo si apre il pannello dettagli; i tavoli uniti appaiono collegati.
 - **Prenotazioni**: panoramica con i numeri, filtri, schede con Conferma / Annulla, comunicazioni SMS e interruttore "Conferma automatica AI".
 - **Chiamate**: registro delle telefonate, dati capiti dall'AI e trascrizione completa.
 

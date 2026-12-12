@@ -36,10 +36,28 @@ type Riga = { tavoli: string[]; ora: string; data: string; stato: string };
 const minuti = (h: string) => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
 const tav = (id: string) => TAVOLI.find((t) => t.id === id)!;
 const postiDi = (ids: string[]) => ids.reduce((n, id) => n + tav(id).posti, 0);
-const nomeZona = (z: string) => ({ sala: "sala interna", dehors: "dehors", any: "indifferente" } as Record<string, string>)[z] ?? z;
+const nomeZona = (z: string) => ({ sala: "sala interna", dehors: "fuori", any: "indifferente" } as Record<string, string>)[z] ?? z;
 const dataBella = (iso: string) =>
   new Date(iso + "T12:00:00Z").toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Rome" });
 const oggiRoma = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }); // YYYY-MM-DD
+
+// Testi pronti da dire al telefono (la voce legge male "19:30" e le date in cifre)
+const NUMERI = ["mezzanotte", "l'una", "le due", "le tre", "le quattro", "le cinque", "le sei", "le sette", "le otto", "le nove", "le dieci", "le undici", "mezzogiorno"];
+function oraParlata(h: string) {
+  const [a, b] = h.split(":").map(Number);
+  const base = NUMERI[a % 12 === 0 && a !== 12 ? 0 : a > 12 ? a - 12 : a];
+  const min = b === 0 ? "" : b === 30 ? " e mezza" : b === 15 ? " e un quarto" : b === 45 ? " e tre quarti" : ` e ${b}`;
+  const parte = a >= 18 ? " di sera" : a >= 12 && a < 15 ? "" : a < 12 ? " del mattino" : " del pomeriggio";
+  return `al${base.startsWith("le ") ? "le " + base.slice(3) : base === "l'una" ? "l'una" : " " + base}${min}${parte}`.replace("al mezzogiorno", "a mezzogiorno").replace("al mezzanotte", "a mezzanotte");
+}
+function giornoParlato(iso: string) {
+  const oggi = oggiRoma();
+  const domani = new Date(Date.parse(oggi + "T12:00:00Z") + 86400000).toISOString().slice(0, 10);
+  if (iso === oggi) return "stasera";
+  if (iso === domani) return "domani sera";
+  return dataBella(iso);
+}
+const quandoParlato = (iso: string, ora: string) => `${giornoParlato(iso)} ${oraParlata(ora)}`;
 
 function normalizzaOra(o: string) {
   const m = String(o ?? "").match(/(\d{1,2})[:.,h ]?(\d{2})?/);
@@ -47,7 +65,12 @@ function normalizzaOra(o: string) {
   const v = `${m[1].padStart(2, "0")}:${m[2] ?? "00"}`;
   return ORARI.includes(v) ? v : null;
 }
-const zonaValida = (z: string) => (["sala", "dehors"].includes(z) ? z : "any");
+const zonaValida = (z: string) => {
+  const v = String(z ?? "").toLowerCase();
+  if (v === "sala" || v.includes("dentro") || v.includes("intern")) return "sala";
+  if (["fuori", "dehors", "esterno", "aperto", "all'aperto"].some((k) => v.includes(k))) return "dehors"; // nome tecnico interno
+  return "any";
+};
 
 // ---------- disponibilità (stessa logica del pannello) ----------
 async function righeDelGiorno(data: string): Promise<Riga[]> {
@@ -89,7 +112,7 @@ async function valuta(a: Record<string, unknown>) {
   const zona = zonaValida(String(a.zona ?? "any"));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { errore: "DATA NON VALIDA: chiedi di nuovo il giorno e passalo come AAAA-MM-GG." };
   if (data < oggiRoma()) return { errore: "DATA PASSATA: il giorno indicato è già passato, chiedi un'altra data." };
-  if (!ora) return { errore: `ORARIO NON PRENOTABILE: gli orari disponibili sono ${ORARI.join(", ")}. Proponi quello più vicino.` };
+  if (!ora) return { errore: `ORARIO NON PRENOTABILE: a cena si prenota dalle sette alle dieci e mezza di sera, ogni mezz'ora. Proponi l'orario più vicino a quello chiesto.` };
   const giorno = new Date(data + "T12:00:00Z").getUTCDay();
   if (LOCALE.giorniChiusi.includes(giorno)) return { errore: `CHIUSO: ${dataBella(data)} il locale è chiuso. Proponi un altro giorno.` };
 
@@ -109,17 +132,18 @@ async function valuta(a: Record<string, unknown>) {
 async function verificaDisponibilita(a: Record<string, unknown>) {
   const v = await valuta(a);
   if ("errore" in v) return v.errore as string;
-  const quando = `${dataBella(v.data)} alle ${v.ora}`;
+  const quando = quandoParlato(v.data, v.ora);
   const zonaTxt = v.zonaCambiata ? ` Nella zona richiesta è tutto occupato: il posto c'è in ${nomeZona(tav(v.tavoli[0]).zona)}, chiedi se va bene.` : "";
+  const dopo = " Ora chiedi nome e cognome, allergie o richieste particolari, poi fai il riepilogo.";
   if (v.tipo === "singolo") {
     return `DISPONIBILE per ${v.persone} persone ${quando}.${zonaTxt} ` +
-      (v.autoConferma ? "Se il cliente conferma, la prenotazione viene confermata subito con SMS." : "La prenotazione verrà confermata dallo staff con un SMS entro pochi minuti.");
+      (v.autoConferma ? "Se il cliente conferma, la prenotazione viene confermata subito con SMS." : "La prenotazione verrà confermata dallo staff con un SMS entro pochi minuti.") + dopo;
   }
   if (v.tipo === "unione") {
     return `DISPONIBILE UNENDO DUE TAVOLI per ${v.persone} persone ${quando}.${zonaTxt} Spiega che serve unire due tavoli: la richiesta viene registrata e lo staff la conferma con un SMS entro pochi minuti.`;
   }
   return `NON DISPONIBILE per ${v.persone} persone ${quando}. ` +
-    (v.alternativa ? `Proponi le ${v.alternativa} dello stesso giorno.` : "Nessun altro orario libero quel giorno: proponi un altro giorno oppure di lasciare la richiesta allo staff.");
+    (v.alternativa ? `Proponi ${oraParlata(v.alternativa)} dello stesso giorno.` : "Nessun altro orario libero quel giorno: proponi un altro giorno oppure di lasciare la richiesta allo staff.");
 }
 
 async function creaPrenotazione(a: Record<string, unknown>, call: Record<string, any>) {
@@ -142,7 +166,7 @@ async function creaPrenotazione(a: Record<string, unknown>, call: Record<string,
   });
   if (error) { console.error(error); return "ERRORE TECNICO: scusati e di' che lo staff richiamerà il cliente per confermare."; }
 
-  if (confermata) return `PRENOTAZIONE CONFERMATA a nome ${nome} per ${v.persone} persone, ${dataBella(v.data)} alle ${v.ora}. Il cliente riceverà un SMS di conferma. Saluta cordialmente.`;
+  if (confermata) return `PRENOTAZIONE CONFERMATA a nome ${nome} per ${v.persone} persone, ${quandoParlato(v.data, v.ora)}${v.zona === "dehors" ? " fuori" : ""}. Il cliente riceverà un SMS di conferma. Saluta cordialmente.`;
   if (v.tipo === "nessuno") return "RICHIESTA REGISTRATA IN LISTA D'ATTESA: lo staff ricontatterà il cliente via SMS se si libera un posto. Saluta cordialmente.";
   return "RICHIESTA REGISTRATA: lo staff la conferma con un SMS entro pochi minuti. Saluta cordialmente.";
 }
