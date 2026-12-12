@@ -9,7 +9,7 @@
 // La anon key è pubblica per natura: i dati sono protetti dal login (RLS).
 // =========================================================
 const VORA_CONFIG = {
-  supabaseUrl: '',        // es. 'https://abcdefgh.supabase.co'
-  supabaseAnonKey: '',    // Supabase → Project Settings → API → anon public
+  supabaseUrl: 'https://dthqhledipnxqjpdorrs.supabase.co',
+  supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHFobGVkaXBueHFqcGRvcnJzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNzcyMTUsImV4cCI6MjExMjY1MzIxNX0.K2yOrKHU24vmXdGFf-S2yvi1MnDik-SEFmdvCh9-RZc',
   numeroTelefono: '',     // es. '+39 035 123 4567' (mostrato nella sidebar)
 };
